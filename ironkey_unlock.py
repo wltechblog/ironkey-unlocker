@@ -543,18 +543,18 @@ def main():
     log("IronKey Locker+ Unlock Tool")
     log("=" * 40)
 
-    # Step 1: Check if already unlocked
+    # Step 1: Check root privileges
+    if os.geteuid() != 0:
+        log("Error: Root privileges required. Run with sudo.")
+        log("  sudo python3 ironkey_unlock.py")
+        return 1
+
+    # Step 2: Check if already unlocked
     part_dev, part_size = find_data_partition()
     if part_dev and part_size > 1_000_000:
         log(f"Data partition already visible at {part_dev} "
             f"({part_size / (1 << 30):.1f} GiB)")
         return 0
-
-    # Step 2: Get password
-    password = args.password or getpass.getpass("IronKey password: ")
-    if not password:
-        log("Error: no password provided")
-        return 1
 
     # Step 3: Find hidraw device (HID mode) or locked USB device
     hidraw_path, hid_name = find_ironkey_hidraw()
@@ -586,7 +586,13 @@ def main():
 
         log(f"HID device: {hidraw_path}")
 
-    # Step 4: Open and unlock
+    # Step 4: Get password (device confirmed, now safe to prompt)
+    password = args.password or getpass.getpass("IronKey password: ")
+    if not password:
+        log("Error: no password provided")
+        return 1
+
+    # Step 5: Open and unlock
     fd = os.open(hidraw_path, os.O_RDWR | os.O_NONBLOCK)
     flags = fcntl.fcntl(fd, fcntl.F_GETFL)
     fcntl.fcntl(fd, fcntl.F_SETFL, flags & ~os.O_NONBLOCK)
@@ -604,7 +610,7 @@ def main():
         except OSError:
             pass
 
-    # Step 5: Verify partition appeared
+    # Step 6: Verify partition appeared
     log("Waiting for data partition...")
     for _ in range(10):
         time.sleep(1)
